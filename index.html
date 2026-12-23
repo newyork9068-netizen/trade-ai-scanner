@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Trade AI Scanner</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #07130d; --panel: #0c1f16; --panel-2: #10291d; --border: #1d4a34;
+      --text: #e9f7ef; --muted: #93b8a5; --accent: #00d66f; --danger: #ff4d5e; --warn: #f5b942;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh; padding: 14px 14px 86px;
+    }
+    .topbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .title { font-size: 18px; font-weight: 700; }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px;
+      border-radius: 999px; background: var(--panel); border: 1px solid var(--border);
+      font-size: 12px; font-weight: 700; letter-spacing: 0.4px; margin: 0 auto 8px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .dot.live { background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+    .center { text-align: center; }
+    .sub { color: var(--muted); font-size: 14px; margin-bottom: 12px; }
+    .tf-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 14px; }
+    .tf-btn {
+      background: var(--panel); border: 1px solid var(--border); color: var(--text);
+      padding: 10px 0; border-radius: 999px; font-weight: 700; font-size: 13px; cursor: pointer;
+    }
+    .tf-btn.active { background: var(--accent); color: #04140c; border-color: var(--accent); }
+    .cam-card {
+      background: #050b08; border: 1px solid var(--border); border-radius: 18px;
+      overflow: hidden; position: relative; min-height: 250px; display: flex;
+      flex-direction: column; justify-content: space-between; margin-bottom: 14px;
+    }
+    video { width: 100%; height: 230px; object-fit: cover; display: none; background: #000; }
+    video.active { display: block; }
+    .roi-box {
+      position: absolute; left: 10%; right: 10%; top: 16%; bottom: 25%;
+      border: 1.5px dashed rgba(0, 214, 111, 0.6); border-radius: 10px;
+      pointer-events: none; display: none;
+    }
+    video.active ~ .roi-box { display: block; }
+    .cam-overlay { padding: 26px 18px; text-align: center; }
+    .cam-badge {
+      display: inline-block; padding: 5px 12px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--panel); font-size: 12px;
+      font-weight: 700; margin-bottom: 14px;
+    }
+    .cam-hint { color: var(--muted); font-size: 15px; line-height: 1.45; }
+    .buf-box { background: var(--panel); border-top: 1px solid var(--border); padding: 10px 14px; }
+    .buf-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .bar { height: 6px; background: #12291e; border-radius: 999px; overflow: hidden; }
+    .bar > div { height: 100%; width: 0%; background: var(--accent); transition: width 0.25s linear; }
+    .signal-box {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 18px;
+      padding: 18px 14px; text-align: center; margin-bottom: 12px;
+    }
+    .signal-main { font-size: 34px; font-weight: 900; letter-spacing: 1px; }
+    .signal-main.buy { color: var(--accent); }
+    .signal-main.sell { color: var(--danger); }
+    .signal-main.wait { color: var(--warn); }
+    .signal-sub { color: var(--muted); font-size: 13px; margin-top: 6px; }
+    .log-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+    .log-btn {
+      background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+      padding: 8px; border-radius: 10px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+    .metric {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 12px 8px; text-align: center;
+    }
+    .metric-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .metric-val { font-size: 17px; font-weight: 800; color: var(--warn); }
+    .actions { display: grid; grid-template-columns: 1fr 56px; gap: 10px; margin-bottom: 10px; }
+    .btn-primary {
+      background: var(--accent); color: #04140c; border: none; border-radius: 14px;
+      padding: 15px; font-size: 16px; font-weight: 900; cursor: pointer;
+    }
+    .btn-icon {
+      background: var(--panel-2); border: 1px solid var(--border); color: var(--accent);
+      border-radius: 14px; font-size: 20px; cursor: pointer;
+    }
+    .note { color: var(--muted); font-size: 12px; text-align: center; line-height: 1.45; }
+    .pro-bar {
+      position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel-2);
+      border-top: 1px solid var(--border); padding: 14px 18px; display: flex;
+      align-items: center; justify-content: space-between; font-weight: 700; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="title">Trade AI Scanner</div>
+    <div id="statsBadge" style="font-size:12px;color:var(--muted);">Demo: 0/0 (0%)</div>
+  </div>
+
+  <div class="center">
+    <div class="status-pill">
+      <span id="statusDot" class="dot"></span>
+      <span id="statusText">SÖNDÜLÜ • KAMERA HAZIR</span>
+    </div>
+    <div class="sub">Hədəf: OTC Qrafik (Rəqəmsal Seriya + İndikator)</div>
+  </div>
+
+  <div class="tf-row" id="tfRow">
+    <button class="tf-btn" data-tf="3s">3s</button>
+    <button class="tf-btn" data-tf="15s">15s</button>
+    <button class="tf-btn" data-tf="30s">30s</button>
+    <button class="tf-btn active" data-tf="1m">1m</button>
+    <button class="tf-btn" data-tf="3m">3m</button>
+  </div>
+
+  <div class="cam-card">
+    <video id="video" playsinline muted></video>
+    <div class="roi-box"></div>
+    <div id="camOverlay" class="cam-overlay">
+      <div id="camBadge" class="cam-badge">KAMERA • DAYANDI</div>
+      <div class="cam-hint">Arxa kameranı OTC qrafikə tutun və <b>KAMERANI AÇ</b> düyməsinə basın.</div>
+    </div>
+    <div class="buf-box">
+      <div class="buf-meta">
+        <span id="bufText">Bufer: 0s / 15s</span>
+        <span id="coolText">Soyuma: --</span>
+      </div>
+      <div class="bar"><div id="bufBar"></div></div>
+    </div>
+  </div>
+
+  <div class="signal-box">
+    <div id="signalMain" class="signal-main wait">HAZIR</div>
+    <div id="signalSub" class="signal-sub">15 saniyə canlı müşahidədən sonra siqnal veriləcək</div>
+    <div class="log-row">
+      <button class="log-btn" data-res="WIN">WIN</button>
+      <button class="log-btn" data-res="LOSS">LOSS</button>
+      <button class="log-btn" data-res="SKIP">SKIP</button>
+    </div>
+  </div>
+
+  <div class="metrics">
+    <div class="metric">
+      <div class="metric-label">EMA Spread</div>
+      <div id="emaVal" class="metric-val">--</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">RSI(7)</div>
+      <div id="rsiVal" class="metric-val">--</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">Səs</div>
+      <div id="soundVal" class="metric-val" style="color:var(--accent);">AÇIQ</div>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button id="camBtn" class="btn-primary">KAMERANI AÇ</button>
+    <button id="soundBtn" class="btn-icon" aria-label="Səs">🔊</button>
+  </div>
+
+  <div class="note">
+    Ekran ROI zolağından çıxarılan qiymət seriyası üzərində EMA/RSI hesablanır. Demo test üçündür.
+  </div>
+
+  <div class="pro-bar" id="proBar">
+    <span>Trade AI Scanner</span>
+    <span>⌃</span>
+  </div>
+
+  <canvas id="workCanvas" width="320" height="180" style="display:none;"></canvas>
+
+  <script>
+    const BUFFER_SECONDS = 15;
+    const SAMPLE_INTERVAL_MS = 500;
+    const AI_ENDPOINT = ""; // Opsional: backend URL
+
+    const TF_CONFIG = {
+      "3s":  { cooldown: 8,  minConf: 74, rsiBuy: 62, rsiSell: 38 },
+      "15s": { cooldown: 12, minConf: 72, rsiBuy: 60, rsiSell: 40 },
+      "30s": { cooldown: 15, minConf: 70, rsiBuy: 59, rsiSell: 41 },
+      "1m":  { cooldown: 20, minConf: 68, rsiBuy: 58, rsiSell: 42 },
+      "3m":  { cooldown: 25, minConf: 68, rsiBuy: 57, rsiSell: 43 }
+    };
+
+    const tg = window.Telegram?.WebApp;
+    if (tg) { tg.ready(); tg.expand(); }
+
+    let selectedTf = "1m", stream = null, isRunning = false, soundOn = true;
+    let cooldownLeft = 0, priceSeries = [], sampleTimer = null, secondTimer = null, elapsedSec = 0;
+    let lastSignal = "GÖZLƏ", lossStreak = 0;
+    let stats = JSON.parse(localStorage.getItem("tas_stats") || '{"wins":0,"losses":0,"skips":0}');
+
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("workCanvas");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+    function renderStats() {
+      const total = stats.wins + stats.losses;
+      const rate = total ? Math.round((stats.wins / total) * 100) : 0;
+      document.getElementById("statsBadge").textContent = `Demo: ${stats.wins}/${total} (${rate}%)`;
+      localStorage.setItem("tas_stats", JSON.stringify(stats));
+    }
+    renderStats();
+
+    function speak(text) {
+      if (!soundOn || !("speechSynthesis" in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = "az-AZ";
+        window.speechSynthesis.speak(u);
+      } catch (_) {}
+    }
+
+    function setSignal(state, subText) {
+      lastSignal = state;
+      const el = document.getElementById("signalMain");
+      const sub = document.getElementById("signalSub");
+      el.className = "signal-main";
+      if (state === "AL") el.classList.add("buy");
+      else if (state === "SAT") el.classList.add("sell");
+      else el.classList.add("wait");
+      el.textContent = state;
+      sub.textContent = subText;
+    }
+
+    // ROI zolağının sağ hissəsindən rəqəmsal qiymət səviyyəsi (1000..1100) çıxarır
+    function extractDigitalPrice() {
+      if (!video.videoWidth) return null;
+      const sx = Math.floor(video.videoWidth * 0.10);
+      const sy = Math.floor(video.videoHeight * 0.16);
+      const sw = Math.floor(video.videoWidth * 0.80);
+      const sh = Math.floor(video.videoHeight * 0.59);
+
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+      const xStart = Math.floor(canvas.width * 0.65);
+      let weightedY = 0, weightSum = 0, glare = 0, total = 0;
+
+      for (let y = 0; y < canvas.height; y++) {
+        for (let x = xStart; x < canvas.width; x++) {
+          const i = (y * canvas.width + x) * 4;
+          const r = data[i], g = data[i + 1], b = data[i + 2];
+          total++;
+          if (r > 238 && g > 238 && b > 238) glare++;
+          const chroma = Math.max(Math.abs(g - r), Math.abs(r - b), Math.abs(g - b));
+          if (chroma > 28) {
+            const normY = 1 - (y / canvas.height);
+            weightedY += normY * chroma;
+            weightSum += chroma;
+          }
+        }
+      }
+
+      if (glare / Math.max(1, total) > 0.12 || weightSum === 0) return null;
+      return 1000 + (weightedY / weightSum) * 100;
+    }
+
+    function calcEMA(arr, period) {
+      const k = 2 / (period + 1);
+      let ema = arr[0];
+      for (let i = 1; i < arr.length; i++) ema = arr[i] * k + ema * (1 - k);
+      return ema;
+    }
+
+    function calcRSI(arr, period = 7) {
+      if (arr.length <= period) return 50;
+      let gains = 0, losses = 0;
+      for (let i = arr.length - period; i < arr.length; i++) {
+        const diff = arr[i] - arr[i - 1];
+        if (diff > 0) gains += diff;
+        else losses += Math.abs(diff);
+      }
+      if (losses === 0) return 100;
+      const rs = (gains / period) / (losses / period);
+      return 100 - (100 / (1 + rs));
+    }
+
+    function computeIndicatorDecision(series, tf) {
+      const cfg = TF_CONFIG[tf];
+      if (series.length < 12) {
+        return { decision: "GÖZLƏ", confidence: 35, emaSpread: 0, rsi: 50, reason: "Rəqəmsal seriya tam deyil" };
+      }
+
+      const emaFast = calcEMA(series.slice(-14), 5);
+      const emaSlow = calcEMA(series, 13);
+      const emaSpread = emaFast - emaSlow;
+      const rsi = calcRSI(series, 7);
+      const momentum = series[series.length - 1] - series[series.length - 6];
+
+      let decision = "GÖZLƏ";
+      let confidence = 50;
+
+      if (emaSpread > 0.6 && momentum > 0.3 && rsi >= cfg.rsiBuy - 8 && rsi <= 82) {
+        decision = "AL";
+        confidence = Math.min(95, Math.round(62 + Math.abs(emaSpread) * 6 + Math.max(0, rsi - 50)));
+      } else if (emaSpread < -0.6 && momentum < -0.3 && rsi <= cfg.rsiSell + 8 && rsi >= 18) {
+        decision = "SAT";
+        confidence = Math.min(95, Math.round(62 + Math.abs(emaSpread) * 6 + Math.max(0, 50 - rsi)));
+      } else {
+        confidence = 48;
+      }
+
+      if (confidence < cfg.minConf) {
+        return { decision: "GÖZLƏ", confidence, emaSpread, rsi, reason: `EMA/RSI təsdiqi zəifdir (${confidence}%)` };
+      }
+      return {
+        decision, confidence, emaSpread, rsi,
+        reason: `EMA:${emaSpread >= 0 ? "+" : ""}${emaSpread.toFixed(2)} • RSI:${rsi.toFixed(0)} • ${confidence}%`
+      };
+    }
+
+    async function callOptionalAI(payload) {
+      if (!AI_ENDPOINT) return null;
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 3500);
+      try {
+        const res = await fetch(AI_ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal: ctrl.signal
+        });
+        return res.ok ? await res.json() : null;
+      } catch (_) { return null; }
+      finally { clearTimeout(t); }
+    }
+
+    async function finalizeWindow() {
+      const cfg = TF_CONFIG[selectedTf];
+      let res = computeIndicatorDecision(priceSeries, selectedTf);
+
+      if (lossStreak >= 2) {
+        res = { ...res, decision: "GÖZLƏ", reason: "Ardıcıl 2 LOSS: avtomatik fasilə" };
+      } else if (AI_ENDPOINT && res.decision !== "GÖZLƏ") {
+        const ai = await callOptionalAI({
+          timeframe: selectedTf,
+          emaSpread: res.emaSpread,
+          rsi: res.rsi,
+          tail: priceSeries.slice(-10)
+        });
+        if (ai && ["AL", "SAT", "GÖZLƏ"].includes(ai.decision) && ai.decision !== res.decision) {
+          res = { ...res, decision: "GÖZLƏ", reason: "İndikator və AI razılaşmadı" };
+        }
+      }
+
+      document.getElementById("emaVal").textContent = `${res.emaSpread >= 0 ? "+" : ""}${res.emaSpread.toFixed(2)}`;
+      document.getElementById("rsiVal").textContent = res.rsi.toFixed(0);
+
+      setSignal(res.decision, `${selectedTf} • ${res.reason}`);
+      speak(res.decision);
+
+      cooldownLeft = cfg.cooldown;
+      priceSeries = [];
+      elapsedSec = 0;
+      document.getElementById("bufBar").style.width = "0%";
+      document.getElementById("bufText").textContent = `Bufer: 0s / ${BUFFER_SECONDS}s`;
+    }
+
+    function startLoops() {
+      clearInterval(sampleTimer); clearInterval(secondTimer);
+
+      sampleTimer = setInterval(() => {
+        if (!isRunning) return;
+        const p = extractDigitalPrice();
+        if (p === null) return;
+        if (cooldownLeft <= 0) priceSeries.push(p);
+
+        if (priceSeries.length >= 6) {
+          const emaFast = calcEMA(priceSeries.slice(-14), 5);
+          const emaSlow = calcEMA(priceSeries, 13);
+          const spread = emaFast - emaSlow;
+          const rsi = calcRSI(priceSeries, 7);
+          document.getElementById("emaVal").textContent = `${spread >= 0 ? "+" : ""}${spread.toFixed(2)}`;
+          document.getElementById("rsiVal").textContent = rsi.toFixed(0);
+        }
+      }, SAMPLE_INTERVAL_MS);
+
+      secondTimer = setInterval(async () => {
+        if (!isRunning) return;
+        if (cooldownLeft > 0) {
+          cooldownLeft--;
+          document.getElementById("coolText").textContent = `Soyuma: ${cooldownLeft}s`;
+          return;
+        }
+        document.getElementById("coolText").textContent = "Soyuma: 0s";
+        elapsedSec++;
+        document.getElementById("bufBar").style.width = `${Math.min(100, (elapsedSec / BUFFER_SECONDS) * 100)}%`;
+        document.getElementById("bufText").textContent = `Bufer: ${Math.min(elapsedSec, BUFFER_SECONDS)}s / ${BUFFER_SECONDS}s`;
+        if (elapsedSec >= BUFFER_SECONDS) await finalizeWindow();
+      }, 1000);
+    }
+
+    async function toggleCamera() {
+      const btn = document.getElementById("camBtn");
+      if (isRunning) {
+        isRunning = false;
+        clearInterval(sampleTimer); clearInterval(secondTimer);
+        stream?.getTracks().forEach(t => t.stop());
+        video.classList.remove("active");
+        document.getElementById("camOverlay").style.display = "block";
+        document.getElementById("camBadge").textContent = "KAMERA • DAYANDI";
+        document.getElementById("statusDot").classList.remove("live");
+        document.getElementById("statusText").textContent = "SÖNDÜLÜ • KAMERA HAZIR";
+        btn.textContent = "KAMERANI AÇ";
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+        video.srcObject = stream;
+        await video.play();
+        video.classList.add("active");
+        document.getElementById("camOverlay").style.display = "none";
+        isRunning = true;
+        priceSeries = []; elapsedSec = 0; cooldownLeft = 0; lossStreak = 0;
+        document.getElementById("statusDot").classList.add("live");
+        document.getElementById("statusText").textContent = "CANLI • 15S ANALİZ";
+        btn.textContent = "KAMERANI BAĞLA";
+        setSignal("ANALİZ", "15 saniyə rəqəmsal seriya toplanır...");
+        startLoops();
+      } catch (_) {
+        setSignal("GÖZLƏ", "Kamera icazəsi verilmədi");
+      }
+    }
+
+    document.querySelector(".log-row").addEventListener("click", (e) => {
+      const btn = e.target.closest(".log-btn");
+      if (!btn || !["AL", "SAT"].includes(lastSignal)) return;
+      const r = btn.dataset.res;
+      if (r === "WIN") { stats.wins++; lossStreak = 0; }
+      else if (r === "LOSS") { stats.losses++; lossStreak++; }
+      else { stats.skips++; }
+      renderStats();
+    });
+
+    document.getElementById("tfRow").addEventListener("click", (e) => {
+      const btn = e.target.closest(".tf-btn");
+      if (!btn) return;
+      document.querySelectorAll(".tf-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      selectedTf = btn.dataset.tf;
+    });
+
+    document.getElementById("soundBtn").addEventListener("click", () => {
+      soundOn = !soundOn;
+      document.getElementById("soundVal").textContent = soundOn ? "AÇIQ" : "BAĞLI";
+      document.getElementById("soundBtn").textContent = soundOn ? "🔊" : "🔇";
+    });
+
+    document.getElementById("camBtn").addEventListener("click", toggleCamera);
+    document.getElementById("proBar").addEventListener("click", () => {
+      const msg = "Trade AI Scanner: ROI rəqəmsal seriya + EMA/RSI demo rejimi.";
+      tg?.showAlert ? tg.showAlert(msg) : alert(msg);
+    });
+  </script>
+</body>
+</html>
